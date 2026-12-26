@@ -104,7 +104,7 @@ node scripts/end-to-end.mjs http://localhost:8080      # on a freshly started po
 node scripts/docs-outage.mjs http://localhost:8080     # Docker only
 ```
 
-- **Not yet run: the Docker setup.** My laptop has no Docker, so the tests, both scripts' steps and the measurements above ran with the setup without Docker. `.github/workflows/ci.yml` builds the containers and runs both scripts against them.
+- GitHub Actions runs all of this on each push, including `docker compose up` on a clean Linux machine and both scripts against it. My laptop has no Docker, so the measurements above come from the setup without it.
 
 - `api/test/isolation.test.ts` lists every supplier route that takes an id and fails if a new one is not covered.
 - To test the tests, eight protections were removed one at a time (the invitation check, the file filter, the staff-only gate, the session signature and others). Seven were caught. The session signature was not, because the test used a user that did not exist. That test is fixed, and all eight are caught now.
