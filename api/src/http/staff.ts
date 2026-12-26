@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import { ObjectId } from 'mongodb';
@@ -124,7 +125,9 @@ export function staffRoutes(ctx: Ctx): Router {
 
 export function sendModel(ctx: Ctx, res: import('express').Response, file: string) {
   // "no-cache" lets the browser keep the file but makes it ask first, so access is checked every time.
-  res.sendFile(path.join(ctx.config.assetsDir, 'models', path.basename(file)), { headers: { 'Content-Type': 'model/gltf-binary', 'Cache-Control': 'private, no-cache' }, cacheControl: false });
+  const full = path.join(ctx.config.assetsDir, 'models', path.basename(file));
+  // The proxy compresses the file on the way out and drops its length, so the viewer gets the size here for its progress bar.
+  res.sendFile(full, { headers: { 'Content-Type': 'model/gltf-binary', 'Cache-Control': 'private, no-cache', 'X-File-Size': statSync(full).size }, cacheControl: false });
 }
 
 export async function sendWorkbook(ctx: Ctx, res: import('express').Response, id: ObjectId, supplierId: ObjectId | null) {

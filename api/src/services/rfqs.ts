@@ -132,7 +132,8 @@ export function recommendAward(ctx: Ctx, actor: Actor, id: ObjectId, splits: { s
     }
     const named: Award['splits'] = [];
     for (const split of splits) {
-      const latest = await ctx.store.c.quoteVersions.findOne({ rfqId: id, supplierId: split.supplierId }, { sort: { version: -1 }, session: s });
+      // A file that could not be read is not an offer, so it never replaces the version before it.
+      const latest = await ctx.store.c.quoteVersions.findOne({ rfqId: id, supplierId: split.supplierId, status: { $ne: 'failed' } }, { sort: { version: -1 }, session: s });
       const bidder = rfq.bidList.find((b) => b.supplierId.equals(split.supplierId));
       if (!bidder || latest?.status !== 'confirmed') throw invalid('quote_not_confirmed', `${bidder?.name ?? 'This supplier'} has no confirmed quote, so it cannot be recommended.`);
       named.push({ ...split, name: bidder.name });

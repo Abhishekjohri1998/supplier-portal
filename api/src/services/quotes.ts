@@ -124,6 +124,6 @@ export const supplierView = (v: QuoteVersion) => ({
   id: v._id, version: v.version, status: v.status, statusNote: v.statusNote, submittedAt: v.submittedAt, submittedBy: v.submittedBy.name,
   file: { id: v.file.id, name: v.file.name, size: v.file.size },
   currency: v.currency && { original: v.currency.original, flags: v.currency.flags },
-  lines: v.lines.map((l) => ({ itemNumber: l.itemNumber, cells: Object.fromEntries(Object.entries(l.cells).map(([f, c]) => [f, { original: c.original, flags: c.flags }])) })),
+  lines: v.lines.map((l) => ({ itemNumber: l.itemNumber, cells: Object.fromEntries(Object.entries(l.cells).map(([f, c]) => [f, { original: c.original, flags: c.found }])) })),
   notes: v.notes,
 });

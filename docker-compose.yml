@@ -1,0 +1,50 @@
+# docker compose up --build   then open http://localhost:8080
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    # Transactions need a replica set. The first health check creates one with a single member.
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().myState === 1 || quit(1) } catch { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }); quit(1) }"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+    volumes: ["mongo-data:/data/db"]
+    networks: [inside]
+
+  docs:
+    build: ./docs-service
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      retries: 20
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [inside]
+
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+    environment:
+      MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
+      DOCS_URL: http://docs:8000
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me}
+    depends_on:
+      mongo: { condition: service_healthy } # not "docs": uploads are kept and read later if it is down
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 5s
+      retries: 20
+    networks: [inside, edge]
+
+  web:
+    build: ./web
+    ports: ["${PORT:-8080}:8080"]
+    depends_on: { api: { condition: service_healthy } }
+    networks: [edge]
+
+networks:
+  edge:
+  inside: { internal: true } # the database and the document service cannot reach the internet, and nothing outside reaches them
+
+volumes:
+  mongo-data:

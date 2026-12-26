@@ -2,7 +2,7 @@ import { CameraControls } from '@react-three/drei';
 import { Canvas, type ThreeEvent, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { Component, memo, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box3, BufferGeometry, CanvasTexture, DoubleSide, Group, type Intersection, type Material, Matrix3, Mesh, Object3D, Plane, PMREMGenerator, type Side, Sphere, SRGBColorSpace, Vector3,
+  Box3, BufferGeometry, CanvasTexture, DoubleSide, Group, type Intersection, type Material, Matrix3, Mesh, Object3D, Plane, PMREMGenerator, type Side, Sphere, type Sprite, SRGBColorSpace, Vector3,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -101,14 +101,14 @@ function Part({ url, load, onProgress }: { url: string; load: Load; onProgress: 
     return () => cancelAnimationFrame(frame);
   }, [gltf, parts, load, invalidate]);
 
-  // Fit to view: once when the model arrives, then on request.
+  // Fit to view: once when the model arrives, then on request. It measures the parts where they are now, so it also fits an exploded view.
   const fitRequest = useReview((s) => s.fitRequest);
   useEffect(() => {
-    const sphere = box.getBoundingSphere(new Sphere());
-    const from = sphere.center.clone().add(new Vector3(1, 0.55, 1.15).normalize().multiplyScalar(sphere.radius * 2.6));
+    const sphere = new Box3().setFromObject(gltf.scene).getBoundingSphere(new Sphere());
+    const from = sphere.center.clone().add(new Vector3(1, 0.55, 1.15).normalize().multiplyScalar(sphere.radius * 2.15));
     void controls.current?.setLookAt(...from.toArray(), ...sphere.center.toArray(), fitRequest > 0);
     invalidate();
-  }, [box, fitRequest, invalidate]);
+  }, [gltf, fitRequest, invalidate]);
 
   useExplode(gltf.scene, box);
   useSection(gltf.scene, box, plane);
@@ -125,7 +125,7 @@ function Part({ url, load, onProgress }: { url: string; load: Load; onProgress: 
   return (
     <>
       <primitive object={gltf.scene} onClick={placePin} />
-      <Pins parts={parts} />
+      <Pins parts={parts} cut={plane} />
       <FocusSelected parts={parts} controls={controls} radius={box.getSize(new Vector3()).length() / 2} />
       <Benchmark controls={controls} pixelRatio={gl.getPixelRatio()} />
       <CameraControls ref={controls} makeDefault minDistance={0.3} maxDistance={40} smoothTime={0.25} />
@@ -202,18 +202,19 @@ function useSection(scene: Object3D, box: Box3, plane: Plane) {
   }, [at, box, plane, invalidate]);
 }
 
-function Pins({ parts }: { parts: Map<string, Object3D> }) {
+function Pins({ parts, cut }: { parts: Map<string, Object3D>; cut: Plane }) {
   const { pins, draft, selected } = useReview();
   return (
     <>
-      {pins.map((pin) => <PinMark key={pin.id} pin={pin} part={parts.get(pin.anchor.node)} selected={pin.id === selected} />)}
-      {draft && <PinMark pin={{ id: 'draft', label: '+', anchor: draft }} part={parts.get(draft.node)} selected />}
+      {pins.map((pin) => <PinMark key={pin.id} pin={pin} part={parts.get(pin.anchor.node)} cut={cut} selected={pin.id === selected} />)}
+      {draft && <PinMark pin={{ id: 'draft', label: '+', anchor: draft }} part={parts.get(draft.node)} cut={cut} selected />}
     </>
   );
 }
 
-function PinMark({ pin, part, selected }: { pin: Pin; part: Object3D | undefined; selected: boolean }) {
+function PinMark({ pin, part, cut, selected }: { pin: Pin; part: Object3D | undefined; cut: Plane; selected: boolean }) {
   const group = useRef<Group>(null);
+  const solid = useRef<Sprite>(null);
   const invalidate = useThree((s) => s.invalidate);
   const texture = useMemo(() => pinTexture(pin.label, selected), [pin.label, selected]);
   useEffect(() => {
@@ -229,6 +230,7 @@ function PinMark({ pin, part, selected }: { pin: Pin; part: Object3D | undefined
     group.current.position.fromArray(pin.anchor.position).applyMatrix4(part.matrixWorld);
     const lift = new Vector3().fromArray(pin.anchor.normal).transformDirection(part.matrixWorld);
     group.current.position.addScaledVector(lift, 0.012); // just off the surface, so the mark does not flicker in it
+    if (solid.current) solid.current.visible = useReview.getState().section === null || cut.distanceToPoint(group.current.position) >= 0;
   });
   if (!part) return null; // the part is not in this version of the model; the comment list says so
   const select = (event: ThreeEvent<MouseEvent>) => {
@@ -238,9 +240,9 @@ function PinMark({ pin, part, selected }: { pin: Pin; part: Object3D | undefined
   const scale = selected ? 0.062 : 0.05;
   return (
     <group ref={group}>
-      {/* Drawn twice: solid where it is in view, faint where the model hides it. */}
+      {/* Drawn twice: solid where it is in view, faint where the model hides it or the section has cut it away. */}
       <sprite scale={scale} renderOrder={10} raycast={() => null}><spriteMaterial map={texture} sizeAttenuation={false} depthTest={false} depthWrite={false} transparent opacity={0.28} /></sprite>
-      <sprite scale={scale} renderOrder={11} onClick={select}><spriteMaterial map={texture} sizeAttenuation={false} depthWrite={false} transparent /></sprite>
+      <sprite ref={solid} scale={scale} renderOrder={11} onClick={select}><spriteMaterial map={texture} sizeAttenuation={false} depthWrite={false} transparent /></sprite>
     </group>
   );
 }

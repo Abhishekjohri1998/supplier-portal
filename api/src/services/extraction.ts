@@ -13,7 +13,7 @@ export interface Extraction {
 }
 
 /** The workbook itself is the problem, so trying again cannot help. */
-class UnreadableWorkbook extends Error {}
+export class UnreadableWorkbook extends Error {}
 
 export type ReadWorkbook = (file: { name: string; data: Buffer }, expect: { currency: string; items: string[] }) => Promise<Extraction>;
 
@@ -64,7 +64,7 @@ function saveExtraction(ctx: Ctx, job: Job, version: QuoteVersion, code: string,
     itemNumber: l.itemNumber,
     cells: Object.fromEntries(COST_FIELDS.map((f) => {
       const c = l.cells[f];
-      return [f, { original: c.value, raw: c.raw, source: c.source, confidence: c.confidence, flags: c.flags, resolutions: [], open: c.flags.length > 0 }];
+      return [f, { original: c.value, raw: c.raw, source: c.source, confidence: c.confidence, flags: c.flags, found: c.flags, resolutions: [], open: c.flags.length > 0 }];
     })) as unknown as CostLine['cells'],
   }));
   const currency = { original: result.currency.value, source: result.currency.source, flags: result.currency.flags, open: result.currency.flags.length > 0, resolution: null };

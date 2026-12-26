@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { UnreadableWorkbook } from '../src/services/extraction.js';
 import { openPortal, type Portal, reading } from './portal.js';
 
 let p: Portal;
@@ -142,10 +143,12 @@ describe('award', () => {
     await q.upload(q.approved, rfq).expect(202);
     await q.upload(q.active, rfq).expect(202);
     await q.work();
+    await q.upload(q.approved, rfq).expect(202); // a damaged second file must not cost this supplier its first quote
+    await q.work(async () => { throw new UnreadableWorkbook('The file could not be opened.'); });
     await q.wait(21 * 24 + 1);
     const award = (splits: [string, number][]) => q.buyer.post(`/api/staff/rfqs/${rfq}/award`).send({ splits: splits.map(([supplierId, share]) => ({ supplierId, share })), reason: 'Best price' });
     expect((await award([[approved, 60], [active, 40]]).expect(422)).body.code).toBe('quote_not_confirmed');
-    for (const v of (await q.buyer.get(`/api/staff/rfqs/${rfq}/quotes`)).body) await q.buyer.post(`/api/staff/quotes/${v._id}/confirm`).send({ rev: v.rev }).expect(200);
+    for (const v of (await q.buyer.get(`/api/staff/rfqs/${rfq}/quotes`)).body) if (v.status === 'to_confirm') await q.buyer.post(`/api/staff/quotes/${v._id}/confirm`).send({ rev: v.rev }).expect(200);
     await award([[approved, 60], [active, 30]]).expect(422);
     await award([[approved, 60], [approved, 40]]).expect(422);
     await award([[approved, 60], [active, 40]]).expect(200);

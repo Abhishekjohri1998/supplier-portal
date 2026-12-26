@@ -24,7 +24,10 @@ export interface CostCell {
   raw: string | null;
   source: string | null;
   confidence: number;
+  /** Doubts that still count, updated as the buyer works. */
   flags: Flag[];
+  /** Doubts about the workbook itself, as found when it was read. This is what the supplier sees. */
+  found: Flag[];
   resolutions: Resolution[];
   open: boolean;
 }

@@ -100,6 +100,16 @@ describe('two suppliers on the same RFQ', () => {
     const [quote] = (await p.approved.get(`/api/supplier/rfqs/${shared}/quotes`)).body;
     expect(Object.keys(quote.lines[0].cells.total)).toEqual(['original', 'flags']);
   });
+  it('do not see a doubt that comes from the buyer\'s own correction', async () => {
+    const rfq = await p.sentRfq(p.supplierId.approved);
+    await p.upload(p.approved, rfq).expect(202);
+    await p.work();
+    const [quote] = (await p.buyer.get(`/api/staff/rfqs/${rfq}/quotes`)).body;
+    const { body } = await p.buyer.post(`/api/staff/quotes/${quote._id}/figures`).send({ target: 'cell', itemNumber: 'CC-4110', field: 'overhead', action: 'corrected', value: 12, rev: quote.rev }).expect(200);
+    expect(body.lines[0].cells.total.flags).toHaveLength(1);
+    const [own] = (await p.approved.get(`/api/supplier/rfqs/${rfq}/quotes`)).body;
+    expect(own.lines[0].cells.total).toEqual({ original: 60, flags: [] });
+  });
 });
 
 describe('a blocked supplier', () => {

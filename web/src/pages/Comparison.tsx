@@ -6,12 +6,27 @@ const NAMES: Record<CostField, string> = { material: 'Material', process: 'Proce
 export const fieldName = (f: CostField) => NAMES[f];
 export const valueOf = (cell: Cell) => cell.resolutions.at(-1)?.value ?? cell.original;
 
-/** The newest version from each invited supplier, unless the buyer picks an older one. */
+/** Accepts 1234.5, 1234,5, 1,234.50 and 1.234,50. It asks rather than guesses when "1,234" could mean two things. */
+export function parsePrice(text: string): number | Error {
+  const typed = text.replace(/\s/g, '');
+  if (/^\d{1,3}[.,]\d{3}$/.test(typed) && typed.includes(',')) return new Error(`“${typed}” could be ${typed.replace(',', '')} or ${typed.replace(',', '.')}. Please type one of these.`);
+  const decimal = Math.max(typed.lastIndexOf('.'), typed.lastIndexOf(','));
+  const whole = decimal < 0 ? typed : typed.slice(0, decimal);
+  const grouped = /^\d{1,3}([.,]\d{3})+$/.test(whole) && whole.split(/\d+/).filter(Boolean).every((c) => c !== typed[decimal]);
+  if (!/^\d+$/.test(whole) && !grouped) return new Error('Type a price such as 1234.50.');
+  const rest = decimal < 0 ? '' : typed.slice(decimal + 1);
+  return /^\d*$/.test(rest) ? Number(`${whole.replace(/[.,]/g, '')}.${rest || 0}`) : new Error('Type a price such as 1234.50.');
+}
+
+/** The version that counts: the newest one that could be read. Versions come newest first. The API applies the same rule to awards. */
+export const currentVersion = (versions: Quote[]) => versions.find((v) => v.status !== 'failed') ?? versions[0];
+
+/** The version that counts from each invited supplier, unless the buyer picks another one. */
 export function Comparison({ rfq, quotes, me }: { rfq: Rfq; quotes: Quote[]; me: Me }) {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const columns = rfq.bidList.map((b) => {
     const versions = quotes.filter((q) => q.supplierId === b.supplierId);
-    return { ...b, versions, quote: versions.find((q) => q._id === picked[b.supplierId]) ?? versions[0] };
+    return { ...b, versions, quote: versions.find((q) => q._id === picked[b.supplierId]) ?? currentVersion(versions) };
   });
   if (!quotes.length) return <Empty>No quotes yet. They appear here as soon as a supplier uploads a workbook.</Empty>;
 
@@ -37,11 +52,12 @@ export function Comparison({ rfq, quotes, me }: { rfq: Rfq; quotes: Quote[]; me:
                 {c.quote ? (
                   <div className="version">
                     {c.versions.length > 1
-                      ? <select aria-label={`Version from ${c.name}`} value={c.quote._id} onChange={(e) => setPicked({ ...picked, [c.supplierId]: e.target.value })}>{c.versions.map((v, i) => <option key={v._id} value={v._id}>Version {v.version}{i === 0 ? ' (latest)' : ''}</option>)}</select>
+                      ? <select aria-label={`Version from ${c.name}`} value={c.quote._id} onChange={(e) => setPicked({ ...picked, [c.supplierId]: e.target.value })}>{c.versions.map((v, i) => <option key={v._id} value={v._id}>Version {v.version}{v.status === 'failed' ? ' (not readable)' : i === 0 ? ' (latest)' : ''}</option>)}</select>
                       : <span className="muted">Version 1</span>}
                     <Status value={c.quote.status} />
                   </div>
                 ) : <div className="muted">No quote yet</div>}
+                {c.versions[0]?.status === 'failed' && c.quote !== c.versions[0] && <p className="why">A newer file, version {c.versions[0].version}, could not be read.</p>}
               </th>
             ))}
           </tr>
@@ -109,9 +125,12 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
   const value = valueOf(cell);
   const last = cell.resolutions.at(-1);
   const suggestion = cell.flags.find((f) => typeof f.suggestion === 'number')?.suggestion;
+  const [problem, setProblem] = useState<Error | null>(null);
   const save = () => {
-    const number = Number(text!.trim().replace(',', '.'));
-    if (text!.trim() !== '' && Number.isFinite(number)) decide.mutate({ action: 'corrected', value: number });
+    const number = parsePrice(text!);
+    if (number instanceof Error) return setProblem(number);
+    setProblem(null);
+    decide.mutate({ action: 'corrected', value: number });
   };
   const origin = [cell.source && `Cell ${cell.source}`, cell.raw && `“${cell.raw}”`, `confidence ${Math.round(cell.confidence * 100)}%`].filter(Boolean).join(' · ');
   return (
@@ -125,7 +144,7 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
         <div className="figure">
           {last?.action === 'corrected' && <s className="muted" title="What the workbook said">{cell.original === null ? cell.raw ?? 'missing' : formatPrice(cell.original)}</s>}
           {editable
-            ? <button type="button" className="value" aria-label={`Edit ${label}`} onClick={() => setText(value === null ? '' : String(value))}>{value === null ? 'Missing' : formatPrice(value)}</button>
+            ? <button type="button" className="value" aria-label={`Edit ${label}`} onClick={() => { setProblem(null); setText(value === null ? '' : String(value)); }}>{value === null ? 'Missing' : formatPrice(value)}</button>
             : <span>{value === null ? 'Missing' : formatPrice(value)}</span>}
         </div>
       )}
@@ -140,7 +159,7 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
           )}
         </>
       )}
-      <Problem error={decide.error} />
+      <Problem error={(editing ? problem : null) ?? decide.error} />
     </td>
   );
 }

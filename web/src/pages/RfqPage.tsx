@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { api, type Me, type Part, type Quote, type Rfq, type Supplier, useAction } from '../api';
 import { Button, Dialog, Empty, formatCount, formatDate, formatPrice, Loaded, Problem, Status, TimeLeft } from '../ui';
 import { PartReview } from '../viewer/PartReview';
-import { Comparison, valueOf } from './Comparison';
+import { Comparison, currentVersion, valueOf } from './Comparison';
 import { NextStep, SupplierPicker } from './RfqList';
 
 export function RfqPage({ me }: { me: Me }) {
@@ -112,7 +112,7 @@ function AwardSection({ rfq, quotes, me }: { rfq: Rfq; quotes: Quote[]; me: Me }
 
 function Recommend({ rfq, quotes }: { rfq: Rfq; quotes: Quote[] }) {
   const options = rfq.bidList.flatMap((b) => {
-    const latest = quotes.find((q) => q.supplierId === b.supplierId);
+    const latest = currentVersion(quotes.filter((q) => q.supplierId === b.supplierId));
     if (latest?.status !== 'confirmed') return [];
     return [{ ...b, total: latest.lines.reduce((sum, l) => sum + (valueOf(l.cells.total) ?? 0), 0) }];
   }).sort((a, b) => a.total - b.total);
