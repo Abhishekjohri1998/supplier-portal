@@ -9,6 +9,7 @@ A buyer sends a request for quotation (RFQ) to approved suppliers. Suppliers upl
 | `docs-service/` | Python, FastAPI: reads the workbooks |
 | `tools/` | Prepares the 3D model for the web |
 | `scripts/` | End-to-end checks against a running portal |
+| `docs/` | Architecture diagram as a picture and as `architecture.drawio`, editable in diagrams.net. `architecture.py` writes both |
 
 ## Run it
 
@@ -102,6 +103,8 @@ cd docs-service && pip install -r requirements-dev.txt && python -m pytest
 node scripts/end-to-end.mjs http://localhost:8080      # on a freshly started portal
 node scripts/docs-outage.mjs http://localhost:8080     # Docker only
 ```
+
+- **Not yet run: the Docker setup.** My laptop has no Docker, so the tests, both scripts' steps and the measurements above ran with the setup without Docker. `.github/workflows/ci.yml` builds the containers and runs both scripts against them.
 
 - `api/test/isolation.test.ts` lists every supplier route that takes an id and fails if a new one is not covered.
 - To test the tests, eight protections were removed one at a time (the invitation check, the file filter, the staff-only gate, the session signature and others). Seven were caught. The session signature was not, because the test used a user that did not exist. That test is fixed, and all eight are caught now.
