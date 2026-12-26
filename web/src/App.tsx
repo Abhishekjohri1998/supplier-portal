@@ -69,9 +69,12 @@ function PortalClock({ canMove }: { canMove: boolean }) {
   );
 }
 
-/** Stands in for email in this build: the latest reminder or overdue approval. */
+const DAY = 86_400_000;
+
+/** Stands in for email in this build: reminders and overdue approvals of the last day. */
 function Notices({ path }: { path: string }) {
   const { data } = useQuery({ queryKey: ['notifications'], queryFn: () => api<Notice[]>(path) });
-  const latest = data?.filter((n) => n.type !== 'rfq_received').slice(0, 2) ?? [];
+  const now = usePortalNow();
+  const latest = data?.filter((n) => n.type !== 'rfq_received' && now && now.getTime() - new Date(n.at).getTime() < DAY).slice(0, 2) ?? [];
   return latest.length ? <ul className="notices">{latest.map((n) => <li key={n._id}>{n.message} <span className="muted">{formatDate(n.at)}</span></li>)}</ul> : null;
 }

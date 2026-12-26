@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -69,7 +70,10 @@ describe('a supplier using staff routes', () => {
   });
   it('is refused without signing in, and with a forged session', async () => {
     await request(p.app).get('/api/supplier/rfqs').expect(401);
-    await request(p.app).get('/api/supplier/rfqs').set('Cookie', 'portal_session=eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.').expect(401);
+    const { id: sub } = (await p.buyer.get('/api/me').expect(200)).body; // a real user, so only the signature is wrong
+    for (const token of [jwt.sign({ sub }, 'another-secret'), jwt.sign({ sub }, null, { algorithm: 'none' })]) {
+      await request(p.app).get('/api/staff/rfqs').set('Cookie', `portal_session=${token}`).expect(401);
+    }
   });
 });
 

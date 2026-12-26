@@ -1,5 +1,6 @@
+import { useIsMutating } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { api, type Cell, COST_FIELDS, type CostField, type Me, type Quote, type Rfq, useAction } from '../api';
+import { api, type Cell, COST_FIELDS, type CostField, type Me, queryClient, type Quote, type Rfq, useAction } from '../api';
 import { Button, Empty, formatDate, formatPrice, Problem, Status } from '../ui';
 
 const NAMES: Record<CostField, string> = { material: 'Material', process: 'Process', overhead: 'Overhead', tooling: 'Tooling', logistics: 'Logistics', margin: 'Margin', total: 'Total unit price' };
@@ -91,6 +92,23 @@ export function Comparison({ rfq, quotes, me }: { rfq: Rfq; quotes: Quote[]; me:
   );
 }
 
+/**
+ * A change to one quote. The saved quote is shown at once, and its other buttons wait until then.
+ * Otherwise two quick clicks would carry the same revision, and the second would be refused as "someone else changed this".
+ */
+function useQuoteAction<V = void>(quote: Quote, run: (input: V) => Promise<Quote>, onSaved?: () => void) {
+  const mutationKey = ['quote', quote._id];
+  const waiting = useIsMutating({ mutationKey }) > 0;
+  const action = useAction(run, {
+    mutationKey,
+    onSuccess: (saved) => {
+      queryClient.setQueriesData<Quote[]>({ queryKey: ['quotes'] }, (all) => all?.map((q) => (q._id === saved._id ? saved : q)));
+      onSaved?.();
+    },
+  });
+  return { ...action, waiting };
+}
+
 function SourceInfo({ quote }: { quote: Quote }) {
   return (
     <>
@@ -103,12 +121,12 @@ function SourceInfo({ quote }: { quote: Quote }) {
 }
 
 function CurrencyCell({ quote, rfq, editable }: { quote: Quote; rfq: Rfq; editable: boolean }) {
-  const settle = useAction(() => api(`/staff/quotes/${quote._id}/figures`, { body: { target: 'currency', rev: quote.rev } }));
+  const settle = useQuoteAction(quote, () => api<Quote>(`/staff/quotes/${quote._id}/figures`, { body: { target: 'currency', rev: quote.rev } }));
   const currency = quote.currency!;
   return (
     <div className={currency.open ? 'flagged pad' : ''}>
       {currency.resolution ? <><s className="muted">{currency.original ?? 'none'}</s> {currency.resolution.value} <small className="muted">by {currency.resolution.by.name}</small></> : currency.original ?? 'Missing'}
-      {currency.open && <><p className="why">{currency.flags.map((f) => f.message).join(' ')}</p>{editable && <Button busy={settle.isPending} onClick={() => settle.mutate()}>Figures are in {rfq.currency}</Button>}</>}
+      {currency.open && <><p className="why">{currency.flags.map((f) => f.message).join(' ')}</p>{editable && <Button busy={settle.waiting} onClick={() => settle.mutate()}>Figures are in {rfq.currency}</Button>}</>}
       <Problem error={settle.error} />
     </div>
   );
@@ -121,7 +139,7 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
   useEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);
-  const decide = useAction((d: { action: 'corrected'; value: number } | { action: 'accepted' }) => api(`/staff/quotes/${quote._id}/figures`, { body: { target: 'cell', itemNumber, field, rev: quote.rev, ...d } }), { onSuccess: () => setText(null) });
+  const decide = useQuoteAction(quote, (d: { action: 'corrected'; value: number } | { action: 'accepted' }) => api<Quote>(`/staff/quotes/${quote._id}/figures`, { body: { target: 'cell', itemNumber, field, rev: quote.rev, ...d } }), () => setText(null));
   const value = valueOf(cell);
   const last = cell.resolutions.at(-1);
   const suggestion = cell.flags.find((f) => typeof f.suggestion === 'number')?.suggestion;
@@ -138,7 +156,7 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
       {editing ? (
         <form className="edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <input ref={input} inputMode="decimal" aria-label={label} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setText(null)} />
-          <Button type="submit" tone="primary" busy={decide.isPending}>Save</Button>
+          <Button type="submit" tone="primary" busy={decide.waiting}>Save</Button>
         </form>
       ) : (
         <div className="figure">
@@ -153,8 +171,8 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
           <p className="why">{cell.flags.map((f) => f.message).join(' ')}</p>
           {editable && (
             <div className="choices">
-              {typeof suggestion === 'number' && <Button busy={decide.isPending} onClick={() => decide.mutate({ action: 'corrected', value: suggestion })}>Use {formatPrice(suggestion)}</Button>}
-              {value !== null && <Button busy={decide.isPending} onClick={() => decide.mutate({ action: 'accepted' })}>Keep {formatPrice(value)}</Button>}
+              {typeof suggestion === 'number' && <Button busy={decide.waiting} onClick={() => decide.mutate({ action: 'corrected', value: suggestion })}>Use {formatPrice(suggestion)}</Button>}
+              {value !== null && <Button busy={decide.waiting} onClick={() => decide.mutate({ action: 'accepted' })}>Keep {formatPrice(value)}</Button>}
             </div>
           )}
         </>
@@ -165,9 +183,9 @@ function Figure({ cell, best, quote, itemNumber, field, editable, label }: { cel
 }
 
 function Confirm({ quote, canConfirm }: { quote: Quote; canConfirm: boolean }) {
-  const confirm = useAction(() => api(`/staff/quotes/${quote._id}/confirm`, { body: { rev: quote.rev } }));
+  const confirm = useQuoteAction(quote, () => api<Quote>(`/staff/quotes/${quote._id}/confirm`, { body: { rev: quote.rev } }));
   if (quote.status === 'confirmed') return <span className="muted">Confirmed by {quote.confirmedBy?.name}</span>;
   if (quote.status !== 'to_confirm') return null;
   if (quote.openCount) return <span className="urgent">{quote.openCount} {quote.openCount === 1 ? 'figure' : 'figures'} to settle first</span>;
-  return canConfirm ? <><Button tone="primary" busy={confirm.isPending} onClick={() => confirm.mutate()}>Confirm figures</Button><Problem error={confirm.error} /></> : <span className="muted">Waiting for the buyer</span>;
+  return canConfirm ? <><Button tone="primary" busy={confirm.waiting} onClick={() => confirm.mutate()}>Confirm figures</Button><Problem error={confirm.error} /></> : <span className="muted">Waiting for the buyer</span>;
 }

@@ -133,7 +133,7 @@ function Recommend({ rfq, quotes }: { rfq: Rfq; quotes: Quote[] }) {
           ))}
         </tbody>
       </table>
-      <label>Reason<input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this choice" /></label>
+      <label>Reason<input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this choice" /></label>
       {sum !== 100 && <p className="why">Shares add up to {sum}%. They must add up to 100%.</p>}
       <Problem error={send.error} />
       <Button type="submit" tone="primary" busy={send.isPending} disabled={sum !== 100}>Send award for approval</Button>

@@ -30,7 +30,7 @@ export function SupplierRfq() {
             <section>
               <h2>Your quote</h2>
               {open && canQuote ? <Upload rfqId={id} revision={r.quoteCount > 0} /> : <p className="muted">{canQuote ? 'The deadline has passed, so this RFQ no longer accepts quotes.' : 'Your company cannot submit quotes at the moment. Please contact the buyer.'}</p>}
-              <Loaded query={quotes}>{(q) => q.length ? <ol className="versions">{q.map((v, i) => <Version key={v.id} quote={v} newest={i === 0} />)}</ol> : <Empty>You have not sent a quote yet.</Empty>}</Loaded>
+              <Loaded query={quotes}>{(q) => q.length ? <ol className="versions">{q.map((v, i) => <Version key={v.id} quote={v} newest={i === 0} canReplace={open && canQuote} />)}</ol> : <Empty>You have not sent a quote yet.</Empty>}</Loaded>
             </section>
             <section><h2>3D part</h2><PartReview rfqId={id} threadKey="own" commentsPath={`/supplier/rfqs/${id}/comments`} modelUrl={`/api/supplier/rfqs/${id}/model`} canComment={canQuote} attribution="Model: “Car Concept”, Khronos glTF Sample Assets, CC BY 4.0." /></section>
           </>
@@ -60,7 +60,7 @@ function Upload({ rfqId, revision }: { rfqId: string; revision: boolean }) {
 
 const SUPPLIER_STATUS: Partial<Record<OwnQuote['status'], string>> = { to_confirm: 'Read, buyer is checking', confirmed: 'Confirmed by the buyer' };
 
-function Version({ quote, newest }: { quote: OwnQuote; newest: boolean }) {
+function Version({ quote, newest, canReplace }: { quote: OwnQuote; newest: boolean; canReplace: boolean }) {
   const doubts = [
     ...(quote.currency?.flags.map((f) => ({ where: 'Currency', text: f.message })) ?? []),
     ...quote.lines.flatMap((l) => COST_FIELDS.flatMap((f) => l.cells[f].flags.map((x) => ({ where: `${l.itemNumber}, ${fieldName(f).toLowerCase()}`, text: x.message })))),
@@ -70,7 +70,7 @@ function Version({ quote, newest }: { quote: OwnQuote; newest: boolean }) {
       <div className="head"><b>Version {quote.version}{newest && ' (latest)'}</b><Status value={quote.status} label={SUPPLIER_STATUS[quote.status]} /><span className="grow" /><a href={`/api/supplier/files/${quote.file.id}`}>{quote.file.name}</a><span className="muted small">{formatSize(quote.file.size)} · {formatDate(quote.submittedAt)} · {quote.submittedBy}</span></div>
       {quote.statusNote && <p>{quote.statusNote}</p>}
       {quote.lines.length > 0 && <p className="small">Total unit price as read: {quote.lines.map((l) => `${l.itemNumber} ${l.cells.total.original === null ? 'missing' : formatPrice(l.cells.total.original)}`).join(' · ')}</p>}
-      {newest && doubts.length > 0 && <details open><summary>{doubts.length} {doubts.length === 1 ? 'point' : 'points'} the buyer will ask about. You can fix the workbook and upload it again.</summary><ul>{doubts.map((d) => <li key={d.where + d.text}><b>{d.where}:</b> {d.text}</li>)}</ul></details>}
+      {newest && quote.status === 'to_confirm' && doubts.length > 0 && <details open><summary>{doubts.length} {doubts.length === 1 ? 'point' : 'points'} the buyer will check.{canReplace && ' You can fix the workbook and upload it again.'}</summary><ul>{doubts.map((d) => <li key={d.where + d.text}><b>{d.where}:</b> {d.text}</li>)}</ul></details>}
     </li>
   );
 }

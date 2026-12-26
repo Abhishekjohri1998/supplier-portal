@@ -6,7 +6,7 @@ import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, getSceneVertexCount, meshopt, prune, simplify, textureCompress, VertexCountMethod, weld } from '@gltf-transform/functions';
+import { compactPrimitive, dedup, getSceneVertexCount, meshopt, prune, textureCompress, VertexCountMethod, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
@@ -39,11 +39,33 @@ for (const extension of doc.getRoot().listExtensionsUsed()) {
   if (['KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_iridescence', 'KHR_materials_variants'].includes(extension.extensionName)) extension.dispose();
 }
 
+/**
+ * Removes triangles where neither the shape nor the shading changes visibly.
+ * Looking at the shape alone gives smaller files, but leaves streaks and jagged edges along panel gaps, which is what a reviewer looks at.
+ */
+function simplifyKeepingShading({ ratio, error, normalWeight }) {
+  return (document) => {
+    for (const mesh of document.getRoot().listMeshes()) for (const primitive of mesh.listPrimitives()) {
+      const indices = primitive.getIndices();
+      const position = primitive.getAttribute('POSITION');
+      const normal = primitive.getAttribute('NORMAL');
+      if (!indices || !normal || primitive.getMode() !== 4) continue;
+      const source = new Uint32Array(indices.getArray());
+      const target = Math.floor((source.length * ratio) / 3) * 3;
+      const [kept] = MeshoptSimplifier.simplifyWithAttributes(
+        source, new Float32Array(position.getArray()), 3, new Float32Array(normal.getArray()), 3, [normalWeight, normalWeight, normalWeight], null, target, error, ['LockBorder'],
+      );
+      primitive.setIndices(document.createAccessor().setType('SCALAR').setArray(kept).setBuffer(indices.getBuffer()));
+      compactPrimitive(primitive);
+    }
+  };
+}
+
 await doc.transform(
   dedup(),
   prune(),
   weld(),
-  simplify({ simplifier: MeshoptSimplifier, ratio: 0.45, error: 0.0008, lockBorder: true }),
+  simplifyKeepingShading({ ratio: 0.4, error: 0.005, normalWeight: 0.5 }),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024] }),
   // Nodes are not joined or flattened: comments are pinned to named parts, so the part tree has to survive.
   meshopt({ encoder: MeshoptEncoder, level: 'medium' }),

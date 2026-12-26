@@ -22,7 +22,7 @@ export function Suppliers({ me }: { me: Me }) {
                   <td className="right">
                     {/* Active is not offered: a supplier becomes Active only by winning business. */}
                     {me.role === 'manager' && s.next.filter((to) => VERB[to]).map((to) => (
-                      <Button key={to} tone={to === 'blocked' ? 'danger' : 'primary'} busy={move.isPending} onClick={() => move.mutate({ id: s._id, to })}>{VERB[to]}</Button>
+                      <Button key={to} tone={to === 'blocked' ? 'danger' : 'primary'} busy={move.isPending} onClick={() => { if (to !== 'blocked' || confirm(`Block ${s.name}? This cannot be undone in the portal.`)) move.mutate({ id: s._id, to }); }}>{VERB[to]}</Button>
                     ))}
                   </td>
                 </tr>
